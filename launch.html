@@ -37,7 +37,10 @@
       // launch/patient asks the sandbox to pick the patient during sign-in.
       // patient/Patient.read lets the app read the Patient record.
       // patient/Observation.read lets the app read that patient's results.
-      scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
+      // If the SMART Launcher opens this page with a launch handle in the URL,
+      // use "launch" instead. Opened directly, it stays standalone.
+      scope: (new URLSearchParams(location.search).has("launch") ? "launch" : "launch/patient")
+        + " openid fhirUser patient/Patient.read patient/Observation.read",
       // Must be this app's index.html. fhir-client turns the relative URL
       // into the full GitHub Pages URL before sending it.
       redirectUri: "index.html",
