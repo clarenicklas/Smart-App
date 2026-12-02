@@ -60,6 +60,7 @@
     </div>
     <p><a href="launch.html">Sign in</a> | <a href="#" id="signout">Sign out</a></p>
   </div>
+
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script>
     // Utility: Calculate age from birth date string
@@ -74,6 +75,7 @@
       }
       return age;
     }
+
     // Utility: Formats patient name defensively (FHIR names is an array, may be empty)
     function formatName(names) {
       if (!names || names.length === 0) return "Unnamed Patient";
@@ -83,6 +85,7 @@
       const family = typeof name.family === "string" ? name.family : (Array.isArray(name.family) ? name.family.join(" ") : "");
       return (given + " " + family).trim() || "Unnamed Patient";
     }
+
     // Utility: Format effective date from Observation resource for display
     function formatDate(dateString) {
       if (!dateString) return "";
@@ -90,11 +93,13 @@
       if (isNaN(d)) return "";
       return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     }
+
     // Utility: Display value and unit or "Not recorded"
     function formatValueQuantity(vq) {
       if (!vq || vq.value === undefined || vq.value === null) return "Not recorded";
       return vq.value + (vq.unit ? " " + vq.unit : "");
     }
+
     // Utility: Find the most recent Observation from an array based on effectiveDateTime or issued
     function findMostRecent(obsArray) {
       if (!obsArray || obsArray.length === 0) return null;
@@ -104,6 +109,7 @@
         return currentDate > latestDate ? current : latest;
       });
     }
+
     // Main function: Fetch patient info and observations after client is ready
     function main() {
       const app = document.getElementById("app");
@@ -111,28 +117,34 @@
       const patientInfoDiv = document.getElementById("patient-info");
       const resultsDiv = document.getElementById("results");
       const signoutLink = document.getElementById("signout");
+
       // Sign out handler
       signoutLink.addEventListener("click", e => {
         e.preventDefault();
         FHIR.oauth2.logout();
       });
+
       // Clear Initial content
       resultsDiv.innerHTML = '<p class="loading">Loading observations...</p>';
+
       FHIR.oauth2.ready().then(client => {
         // 1. Read Patient resource to get identity info
         client.patient.read().then(patient => {
           // Display patient name
           const name = formatName(patient.name);
           patientNameHeading.textContent = name;
+
           // Gender, birthDate, age
           const gender = patient.gender || "unknown";
           const birthDate = patient.birthDate || "";
           const age = calculateAge(birthDate);
+
           patientInfoDiv.innerHTML = `
             <p><span class="label">Gender:</span> ${gender.charAt(0).toUpperCase() + gender.slice(1)}</p>
             <p><span class="label">Birth Date:</span> ${birthDate || "unknown"}</p>
             <p><span class="label">Age:</span> ${age !== "" ? age : "unknown"}</p>
           `;
+
           // 2. Search for Observations by patient reference and specific codes
           // Codes to search:
           // Height: 8302-2
@@ -140,6 +152,7 @@
           // If no panel, separate systolic and diastolic separately searched.
           // HDL: 2085-9
           // LDL: 13457-7
+
           // Build the search URL for observation with codes relevant (comma separated LOINC codes)
           const codes = [
             "8302-2",    // Height
@@ -149,15 +162,18 @@
             "2085-9",    // HDL
             "13457-7"    // LDL
           ];
+
           // Compose search params
           const searchParams = new URLSearchParams({
             patient: client.patient.id,
             code: codes.join(","),
             _count: "50"
           });
+
           client.request(`Observation?${searchParams.toString()}`).then(observationsBundle => {
             // Process observations
             const observations = (observationsBundle.entry || []).map(e => e.resource);
+
             // Helper: filter by code
             function obsByCode(code) {
               return observations.filter(o => {
@@ -165,6 +181,7 @@
                 return o.code.coding.some(c => c.system === "http://loinc.org" && c.code === code);
               });
             }
+
             // Find the most recent observation for each
             const heightObs = findMostRecent(obsByCode("8302-2"));
             const bpPanelObs = findMostRecent(obsByCode("85354-9"));
@@ -172,9 +189,11 @@
             const diastolicObs = findMostRecent(obsByCode("8462-4"));
             const hdlObs = findMostRecent(obsByCode("2085-9"));
             const ldlObs = findMostRecent(obsByCode("13457-7"));
+
             // Blood pressure display logic:
             // If panel exists, use component values for systolic and diastolic
             // Else fallback to separate systolic and diastolic obs
+
             // Extract component valueQuantity for systolic and diastolic from panel
             function getComponent(obs, code) {
               if (!obs || !obs.component) return null;
@@ -184,10 +203,12 @@
               if (!comp) return null;
               return comp.valueQuantity || null;
             }
+
             // Prepare blood pressure values and date
             let systolicValue = null;
             let diastolicValue = null;
             let bpDate = null;
+
             if (bpPanelObs) {
               systolicValue = getComponent(bpPanelObs, "8480-6");
               diastolicValue = getComponent(bpPanelObs, "8462-4");
@@ -200,16 +221,20 @@
               const diastolicDate = diastolicObs ? (diastolicObs.effectiveDateTime || diastolicObs.issued || "") : "";
               bpDate = systolicDate > diastolicDate ? systolicDate : diastolicDate;
             }
+
             // Check if any observation found
             const anyObsFound = heightObs || systolicValue || diastolicValue || hdlObs || ldlObs;
+
             // Build results HTML
             if (!anyObsFound) {
               // Empty state message if no observations
               resultsDiv.innerHTML = '<p class="empty">This sandbox patient has no matching observations.</p>';
               return;
             }
+
             // Else display a simple table with rows
             const rows = [];
+
             // Height row
             rows.push(`
               <tr>
@@ -218,6 +243,7 @@
                 <td>${formatDate(heightObs ? (heightObs.effectiveDateTime || heightObs.issued) : "")}</td>
               </tr>
             `);
+
             // Blood pressure row formatted as systolic/diastolic unit
             let bpDisplay = "Not recorded";
             let bpUnit = "";
@@ -232,6 +258,7 @@
             } else if (diastolicValue) {
               bpDisplay = `${diastolicValue.value}` + (diastolicValue.unit ? " " + diastolicValue.unit : "");
             }
+
             rows.push(`
               <tr>
                 <th scope="row">Blood pressure</th>
@@ -239,6 +266,7 @@
                 <td>${formatDate(bpDate)}</td>
               </tr>
             `);
+
             // HDL row
             rows.push(`
               <tr>
@@ -247,6 +275,7 @@
                 <td>${formatDate(hdlObs ? (hdlObs.effectiveDateTime || hdlObs.issued) : "")}</td>
               </tr>
             `);
+
             // LDL row
             rows.push(`
               <tr>
@@ -255,6 +284,7 @@
                 <td>${formatDate(ldlObs ? (ldlObs.effectiveDateTime || ldlObs.issued) : "")}</td>
               </tr>
             `);
+
             // Insert table
             resultsDiv.innerHTML = `
               <table aria-label="Recent clinical results">
@@ -270,10 +300,12 @@
                 </tbody>
               </table>
             `;
+
           }).catch(err => {
             // Handle observation search error; show error but preserve patient info
             resultsDiv.innerHTML = `<p class="error">Error loading observations: ${err.message || err}</p>`;
           });
+
         }).catch(err => {
           // Handle patient read error: show error, empty patient identity
           patientNameHeading.textContent = "Patient not found or error reading patient";
@@ -287,6 +319,7 @@
         resultsDiv.innerHTML = `<p class="error">Error initializing FHIR client: ${err.message || err}</p>`;
       });
     }
+
     // Start main after page load
     window.onload = main;
   </script>
