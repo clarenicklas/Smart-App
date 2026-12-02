@@ -1,327 +1,51 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <title>Patient Record</title>
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      margin: 1em;
-      max-width: 600px;
-      line-height: 1.4;
-    }
-    h1, h2 {
-      margin-bottom: 0.2em;
-    }
-    .label {
-      font-weight: bold;
-    }
-    .result-row {
-      margin-bottom: 0.7em;
-    }
-    .loading, .error, .empty {
-      margin-top: 1em;
-      font-style: italic;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 1em;
-    }
-    th, td {
-      text-align: left;
-      padding: 0.3em 0;
-      border-bottom: 1px solid #ccc;
-    }
-    @media (max-width: 400px) {
-      body {
-        margin: 0.5em;
-      }
-      h1 {
-        font-size: 1.2em;
-      }
-    }
-    a {
-      color: #0066cc;
-      text-decoration: none;
-    }
-    a:hover {
-      text-decoration: underline;
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in | SMART Patient App</title>
+  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
 </head>
 <body>
-  <div id="app">
-    <h1 id="patient-name">Loading patient...</h1>
-    <div id="patient-info"></div>
-    <h2>Recent results</h2>
-    <div id="results">
-      <p class="loading">Loading observations...</p>
-    </div>
-    <p><a href="launch.html">Sign in</a> | <a href="#" id="signout">Sign out</a></p>
-  </div>
-
-  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <main>
+    <h1>Starting patient sign-in…</h1>
+    <p>You are leaving this page for the SMART sandbox. Sign in there as the patient, then the sandbox sends you back here.</p>
+    <p id="error"></p>
+  </main>
   <script>
-    // Utility: Calculate age from birth date string
-    function calculateAge(birthDateString) {
-      if (!birthDateString) return "";
-      const today = new Date();
-      const birthDate = new Date(birthDateString);
-      let age = today.getFullYear() - birthDate.getFullYear();
-      const m = today.getMonth() - birthDate.getMonth();
-      if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
-        age--;
-      }
-      return age;
-    }
+    // Patient standalone against the SMART Health IT R4 sandbox.
+    // The sandbox reads the "/sim/..." segment and shows a patient login
+    // because the launch type is patient-standalone (the 3 below).
+    // A different iss on the query string wins, so the SMART Launcher can
+    // still start this same page.
+    var launchOptions = [
+      3, "", "", "AUTO",
+      0, 0, 0,
+      "", "", "", "", "", "", "",
+      0, 1, ""
+    ];
 
-    // Utility: Formats patient name defensively (FHIR names is an array, may be empty)
-    function formatName(names) {
-      if (!names || names.length === 0) return "Unnamed Patient";
-      const name = names[0]; // Use first if multiple names
-      // given is array, family can be string or array
-      const given = Array.isArray(name.given) ? name.given.join(" ") : (name.given || "");
-      const family = typeof name.family === "string" ? name.family : (Array.isArray(name.family) ? name.family.join(" ") : "");
-      return (given + " " + family).trim() || "Unnamed Patient";
-    }
+    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
+      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
+      + "/fhir";
 
-    // Utility: Format effective date from Observation resource for display
-    function formatDate(dateString) {
-      if (!dateString) return "";
-      const d = new Date(dateString);
-      if (isNaN(d)) return "";
-      return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-    }
-
-    // Utility: Display value and unit or "Not recorded"
-    function formatValueQuantity(vq) {
-      if (!vq || vq.value === undefined || vq.value === null) return "Not recorded";
-      return vq.value + (vq.unit ? " " + vq.unit : "");
-    }
-
-    // Utility: Find the most recent Observation from an array based on effectiveDateTime or issued
-    function findMostRecent(obsArray) {
-      if (!obsArray || obsArray.length === 0) return null;
-      return obsArray.reduce((latest, current) => {
-        const latestDate = new Date(latest.effectiveDateTime || latest.issued || 0);
-        const currentDate = new Date(current.effectiveDateTime || current.issued || 0);
-        return currentDate > latestDate ? current : latest;
-      });
-    }
-
-    // Main function: Fetch patient info and observations after client is ready
-    function main() {
-      const app = document.getElementById("app");
-      const patientNameHeading = document.getElementById("patient-name");
-      const patientInfoDiv = document.getElementById("patient-info");
-      const resultsDiv = document.getElementById("results");
-      const signoutLink = document.getElementById("signout");
-
-      // Sign out handler
-      signoutLink.addEventListener("click", e => {
-        e.preventDefault();
-        FHIR.oauth2.logout();
-      });
-
-      // Clear Initial content
-      resultsDiv.innerHTML = '<p class="loading">Loading observations...</p>';
-
-      FHIR.oauth2.ready().then(client => {
-        // 1. Read Patient resource to get identity info
-        client.patient.read().then(patient => {
-          // Display patient name
-          const name = formatName(patient.name);
-          patientNameHeading.textContent = name;
-
-          // Gender, birthDate, age
-          const gender = patient.gender || "unknown";
-          const birthDate = patient.birthDate || "";
-          const age = calculateAge(birthDate);
-
-          patientInfoDiv.innerHTML = `
-            <p><span class="label">Gender:</span> ${gender.charAt(0).toUpperCase() + gender.slice(1)}</p>
-            <p><span class="label">Birth Date:</span> ${birthDate || "unknown"}</p>
-            <p><span class="label">Age:</span> ${age !== "" ? age : "unknown"}</p>
-          `;
-
-          // 2. Search for Observations by patient reference and specific codes
-          // Codes to search:
-          // Height: 8302-2
-          // Blood pressure panel: 85354-9; components systolic: 8480-6, diastolic: 8462-4
-          // If no panel, separate systolic and diastolic separately searched.
-          // HDL: 2085-9
-          // LDL: 13457-7
-
-          // Build the search URL for observation with codes relevant (comma separated LOINC codes)
-          const codes = [
-            "8302-2",    // Height
-            "85354-9",   // Blood pressure panel
-            "8480-6",    // Systolic BP (if no panel)
-            "8462-4",    // Diastolic BP (if no panel)
-            "2085-9",    // HDL
-            "13457-7"    // LDL
-          ];
-
-          // Compose search params
-          const searchParams = new URLSearchParams({
-            patient: client.patient.id,
-            code: codes.join(","),
-            _count: "50"
-          });
-
-          client.request(`Observation?${searchParams.toString()}`).then(observationsBundle => {
-            // Process observations
-            const observations = (observationsBundle.entry || []).map(e => e.resource);
-
-            // Helper: filter by code
-            function obsByCode(code) {
-              return observations.filter(o => {
-                if (!o.code || !o.code.coding) return false;
-                return o.code.coding.some(c => c.system === "http://loinc.org" && c.code === code);
-              });
-            }
-
-            // Find the most recent observation for each
-            const heightObs = findMostRecent(obsByCode("8302-2"));
-            const bpPanelObs = findMostRecent(obsByCode("85354-9"));
-            const systolicObs = findMostRecent(obsByCode("8480-6"));
-            const diastolicObs = findMostRecent(obsByCode("8462-4"));
-            const hdlObs = findMostRecent(obsByCode("2085-9"));
-            const ldlObs = findMostRecent(obsByCode("13457-7"));
-
-            // Blood pressure display logic:
-            // If panel exists, use component values for systolic and diastolic
-            // Else fallback to separate systolic and diastolic obs
-
-            // Extract component valueQuantity for systolic and diastolic from panel
-            function getComponent(obs, code) {
-              if (!obs || !obs.component) return null;
-              const comp = obs.component.find(c =>
-                c.code && c.code.coding && c.code.coding.some(cd => cd.system === "http://loinc.org" && cd.code === code)
-              );
-              if (!comp) return null;
-              return comp.valueQuantity || null;
-            }
-
-            // Prepare blood pressure values and date
-            let systolicValue = null;
-            let diastolicValue = null;
-            let bpDate = null;
-
-            if (bpPanelObs) {
-              systolicValue = getComponent(bpPanelObs, "8480-6");
-              diastolicValue = getComponent(bpPanelObs, "8462-4");
-              bpDate = bpPanelObs.effectiveDateTime || bpPanelObs.issued || "";
-            } else {
-              systolicValue = systolicObs ? systolicObs.valueQuantity : null;
-              diastolicValue = diastolicObs ? diastolicObs.valueQuantity : null;
-              // Choose most recent date from systolic and diastolic obs
-              const systolicDate = systolicObs ? (systolicObs.effectiveDateTime || systolicObs.issued || "") : "";
-              const diastolicDate = diastolicObs ? (diastolicObs.effectiveDateTime || diastolicObs.issued || "") : "";
-              bpDate = systolicDate > diastolicDate ? systolicDate : diastolicDate;
-            }
-
-            // Check if any observation found
-            const anyObsFound = heightObs || systolicValue || diastolicValue || hdlObs || ldlObs;
-
-            // Build results HTML
-            if (!anyObsFound) {
-              // Empty state message if no observations
-              resultsDiv.innerHTML = '<p class="empty">This sandbox patient has no matching observations.</p>';
-              return;
-            }
-
-            // Else display a simple table with rows
-            const rows = [];
-
-            // Height row
-            rows.push(`
-              <tr>
-                <th scope="row">Height</th>
-                <td>${formatValueQuantity(heightObs ? heightObs.valueQuantity : null)}</td>
-                <td>${formatDate(heightObs ? (heightObs.effectiveDateTime || heightObs.issued) : "")}</td>
-              </tr>
-            `);
-
-            // Blood pressure row formatted as systolic/diastolic unit
-            let bpDisplay = "Not recorded";
-            let bpUnit = "";
-            if (systolicValue && diastolicValue) {
-              // Often units are consistent between systolic and diastolic but may differ.
-              if (systolicValue.unit === diastolicValue.unit) {
-                bpUnit = systolicValue.unit;
-              }
-              bpDisplay = `${systolicValue.value} / ${diastolicValue.value}` + (bpUnit ? " " + bpUnit : "");
-            } else if (systolicValue) {
-              bpDisplay = `${systolicValue.value}` + (systolicValue.unit ? " " + systolicValue.unit : "");
-            } else if (diastolicValue) {
-              bpDisplay = `${diastolicValue.value}` + (diastolicValue.unit ? " " + diastolicValue.unit : "");
-            }
-
-            rows.push(`
-              <tr>
-                <th scope="row">Blood pressure</th>
-                <td>${bpDisplay}</td>
-                <td>${formatDate(bpDate)}</td>
-              </tr>
-            `);
-
-            // HDL row
-            rows.push(`
-              <tr>
-                <th scope="row">HDL</th>
-                <td>${formatValueQuantity(hdlObs ? hdlObs.valueQuantity : null)}</td>
-                <td>${formatDate(hdlObs ? (hdlObs.effectiveDateTime || hdlObs.issued) : "")}</td>
-              </tr>
-            `);
-
-            // LDL row
-            rows.push(`
-              <tr>
-                <th scope="row">LDL</th>
-                <td>${formatValueQuantity(ldlObs ? ldlObs.valueQuantity : null)}</td>
-                <td>${formatDate(ldlObs ? (ldlObs.effectiveDateTime || ldlObs.issued) : "")}</td>
-              </tr>
-            `);
-
-            // Insert table
-            resultsDiv.innerHTML = `
-              <table aria-label="Recent clinical results">
-                <thead>
-                  <tr>
-                    <th>Observation</th>
-                    <th>Value</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${rows.join("")}
-                </tbody>
-              </table>
-            `;
-
-          }).catch(err => {
-            // Handle observation search error; show error but preserve patient info
-            resultsDiv.innerHTML = `<p class="error">Error loading observations: ${err.message || err}</p>`;
-          });
-
-        }).catch(err => {
-          // Handle patient read error: show error, empty patient identity
-          patientNameHeading.textContent = "Patient not found or error reading patient";
-          patientInfoDiv.innerHTML = "";
-          resultsDiv.innerHTML = `<p class="error">Error loading patient data: ${err.message || err}</p>`;
-        });
-      }).catch(err => {
-        // Handle client ready error
-        patientNameHeading.textContent = "Error initializing app";
-        patientInfoDiv.innerHTML = "";
-        resultsDiv.innerHTML = `<p class="error">Error initializing FHIR client: ${err.message || err}</p>`;
-      });
-    }
-
-    // Start main after page load
-    window.onload = main;
+    // authorize() redirects the browser. Code after it does not run
+    // unless the sandbox cannot be reached.
+    FHIR.oauth2.authorize({
+      // Public client. The sandbox does not require a registered secret.
+      clientId: "my_web_app",
+      // launch/patient asks the sandbox to pick the patient during sign-in.
+      // patient/Patient.read lets the app read the Patient record.
+      // patient/Observation.read lets the app read that patient's results.
+      scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
+      // Must be this app's index.html. fhir-client turns the relative URL
+      // into the full GitHub Pages URL before sending it.
+      redirectUri: "index.html",
+      iss: sandboxIss
+    }).catch(function (error) {
+      document.querySelector("h1").textContent = "Could not start sign-in";
+      document.getElementById("error").textContent = error.message || String(error);
+    });
   </script>
 </body>
 </html>
