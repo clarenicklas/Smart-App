@@ -207,7 +207,7 @@
         <div id="medication-error" class="status-box error-box" style="display: none;" role="alert"></div>
 
         <div id="medication-empty-state" class="status-box empty-box" style="display: none;">
-          The sandbox patient has no medications on record.
+          The sandbox patient has no active medications on record.
         </div>
 
         <div class="table-wrap">
@@ -344,14 +344,14 @@
      */
     function fetchMedications(client) {
       const patientId = client.patient.id;
-      return client.request(`MedicationRequest?patient=${encodeURIComponent(patientId)}&_sort=-date&_count=50`)
+      return client.request(`MedicationRequest?patient=${encodeURIComponent(patientId)}&status=active&_sort=-date&_count=50`)
         .then(bundle => {
           if (!bundle) return [];
           if (Array.isArray(bundle)) return bundle;
           if (bundle.entry && Array.isArray(bundle.entry)) {
             return bundle.entry
               .map(e => e.resource)
-              .filter(r => r && r.resourceType === "MedicationRequest");
+              .filter(r => r && r.resourceType === "MedicationRequest" && r.status === "active");
           }
           return [];
         });
